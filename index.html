@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KBL 승률 예측</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 경기 전 분석실 — 차분하고 정확하게, 숫자가 주인공
+   IDEA: 경기장 전광판. 두 팀이 좌우로 마주 서고 가운데에 승률 막대가 걸린다
+   PICTURE: 큰 승률 분할 막대 + 예상 점수차, 아래로 남은 일정 예측표
+   COLOUR/TYPE: 밤 경기장 남색 바탕, 코트 주황(홈) 대 파랑(원정); Black Han Sans + Noto Sans KR
+   LAYOUT: 매치업 → 전광판 → 12월 일정 → 파워랭킹 → 보정 요인 → 검증 → 데이터·기록 */
+:root{color-scheme:light dark;--bg:light-dark(#f3f4f7,#0c1324);--panel:light-dark(#ffffff,#141d33);--ink:light-dark(#121a2c,#eef1f7);--mute:light-dark(#5a6377,#9aa5bd);--line:light-dark(#dde1ea,#26314d);--board:#0b1226;--a:#f26b1d;--b:#3d8bfd}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Black Han Sans","Noto Sans KR",sans-serif;font-weight:400;letter-spacing:.01em}
+h2{font-size:clamp(24px,3vw,30px);line-height:1.1;margin:0 0 8px}
+.band{padding:clamp(20px,3.5vw,44px) max(5vw,16px)}.wrap{max-width:1180px;margin:0 auto}
+.scroll{overflow-x:auto}.note{color:var(--mute);font-size:14px;max-width:75ch}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--b);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--board);color:#eef1f7;padding-bottom:20px}
+.top h1{font-size:clamp(30px,5vw,48px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+.top p{margin:0;color:#b6c0d6;max-width:66ch}
+</style>
+<header class="top band"><div class="wrap">
+  <h1>KBL 오늘 경기, 누가 이길까</h1>
+  <p>2023-24 시즌부터 4시즌 경기(이번 시즌 <span id="nPlayed">81</span>경기 포함)의 실제 스코어로 보정·검증한 예측 모델입니다. 상대 전력을 반영한 팀 레이팅, 홈 코트, 백투백(연전), 외국인 선수 결장으로 승률을 내고, 팀별 득점 성향으로 예상 스코어를 계산합니다.</p>
+</div></header>
+
+<style>
+.match{background:var(--board);color:#eef1f7;padding-top:0}
+.pick{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:end}
+.pick label{display:block;font-size:13px;color:#9aa5bd;margin-bottom:4px}
+.pick select{width:100%;min-height:48px;border-radius:10px;border:1px solid #33405f;background:#141d33;padding:0 12px}
+.swap{min-height:48px;min-width:48px;border-radius:10px;border:1px solid #33405f;background:#141d33;cursor:pointer}
+.board{margin-top:22px;border:1px solid #26314d;border-radius:18px;padding:clamp(16px,3vw,28px);background:linear-gradient(180deg,#111a33,#0b1226)}
+.teams{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.teams .t{font-size:15px;color:#b6c0d6}.teams .t b{display:block;font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:clamp(22px,3.6vw,34px);color:#fff;line-height:1.1}
+.teams .r{text-align:right}
+.pct{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:end;margin-top:14px}
+.pct .big{font-size:clamp(44px,9vw,92px);line-height:1}.pct .ha{color:var(--a)}.pct .aw{color:var(--b);text-align:right}
+.bar{display:flex;height:22px;border-radius:999px;overflow:hidden;margin-top:14px;background:#26314d}
+.bar i{display:block;height:100%;transition:width .5s ease}
+.sub{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:16px;color:#c3cad9;font-size:15px}
+.sub b{color:#fff;font-weight:700}
+.score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;margin-top:18px;padding-top:14px;border-top:1px dashed #33405f}
+.score .lab{display:block;font-size:13px;color:#9aa5bd}.score .sc{font-size:clamp(34px,6vw,56px);line-height:1;color:#fff;font-variant-numeric:tabular-nums}.score .sc small{font-family:"Noto Sans KR",sans-serif;font-size:14px;color:#9aa5bd;margin-left:8px;font-weight:400}
+.score .r{text-align:right}.score .colon{font-size:40px;color:#56627f;padding:0 14px}
+.trust{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin-top:16px;padding:12px 14px;border-radius:12px;background:#141d33;border:1px solid #26314d;font-size:15px;color:#c3cad9}
+.tier{font-weight:700;border-radius:999px;padding:3px 12px;font-size:14px;white-space:nowrap}
+.t0{background:#8b93a733;color:#d5dae6;border:1px solid #8b93a7}
+.g .t0{background:transparent;color:var(--mute)}.g .t1{background:transparent;color:#b77d00}.g .t2{background:transparent;color:#1f9d55}.t1{background:#f2b01d26;color:#f7c75a;border:1px solid #f2b01d}.t2{background:#1f9d5526;color:#4fd18b;border:1px solid #1f9d55}
+.why{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px}
+.why span{font-size:13px;border:1px solid #33405f;border-radius:999px;padding:4px 10px;color:#c3cad9;white-space:nowrap}
+</style>
+<section class="match band"><div class="wrap">
+  <div class="pick">
+    <div><label for="home">홈 팀</label><select id="home"></select></div>
+    <button class="swap" id="swap" aria-label="홈·원정 바꾸기">⇄</button>
+    <div><label for="away">원정 팀</label><select id="away"></select></div>
+  </div>
+  <div class="board" aria-live="polite">
+    <div class="teams"><div class="t">홈<b id="hn"></b><span id="hrec"></span></div><div class="t r">원정<b id="an"></b><span id="arec"></span></div></div>
+    <div class="pct"><div class="big ha" id="ph"></div><div class="big aw" id="pa"></div></div>
+    <div class="bar"><i id="bh" style="background:var(--a)"></i><i id="ba" style="background:var(--b)"></i></div>
+    <div class="score"><div><span class="lab">예상 스코어 · 작은 숫자는 80% 범위</span><span class="big sc" id="sch"></span></div><span class="big colon">:</span><div class="r"><span class="lab">&nbsp;</span><span class="big sc" id="sca"></span></div></div>
+    <div class="trust" id="trust"></div>
+    <div class="sub" id="sub"></div>
+    <div class="why" id="why"></div>
+  </div>
+</div></section>
+
+<style>
+.sched{display:grid;gap:0;margin-top:10px;border-top:1px solid var(--line)}
+.sched>.g{display:grid;grid-template-columns:4.2em minmax(0,1fr) 9.5em auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.g .d{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px}
+.g button.m{all:unset;cursor:pointer;display:block;min-height:40px}
+.g button.m:focus-visible{outline:3px solid var(--b)}
+.g .nm{display:flex;justify-content:space-between;gap:8px;font-weight:500}
+.g .nm small{font-size:12px;color:var(--a);font-weight:700}
+.g .mini{display:flex;height:8px;border-radius:99px;overflow:hidden;margin-top:6px;background:var(--line)}
+.g .mini i{display:block;height:100%}
+.g .pp{font-variant-numeric:tabular-nums;font-size:14px;text-align:right;white-space:nowrap}.g .pp b{font-size:16px;display:block}.g .pp .tier{font-size:11px;padding:1px 7px;margin-left:6px;font-weight:500}
+.g .res{display:flex;gap:4px;align-items:center}
+.g .res input{width:3.4em;min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);text-align:center;padding:0}
+.g .res button{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 10px;cursor:pointer;font-size:14px}
+@media(max-width:640px){.sched>.g{grid-template-columns:3.6em minmax(0,1fr)}.g .pp{grid-column:2;text-align:left;margin-top:-4px}.g .res{grid-column:2}}
+</style>
+<section class="band"><div class="wrap">
+  <h2>12월 남은 일정 예측</h2>
+  <p class="note">예상 스코어와 홈:원정 승률입니다. 경기를 누르면 위 전광판에 불러옵니다. 전날에도 경기가 있는 팀은 <b style="color:var(--a)">B2B</b> 표시와 함께 자동으로 보정됩니다. 경기가 끝나면 점수를 입력하세요. 레이팅이 바로 갱신됩니다.</p>
+  <div class="sched" id="sched"></div>
+</div></section>
+
+<style>
+.rank{display:grid;gap:6px;margin-top:12px}
+.rk{display:grid;grid-template-columns:2em 7.5em minmax(0,1fr) 4.5em 5.5em 6.5em;gap:10px;align-items:center;font-size:15px}
+.rk .n{color:var(--mute);font-variant-numeric:tabular-nums}
+.rk .track{position:relative;height:18px;background:var(--line);border-radius:4px}
+.rk .track::after{content:"";position:absolute;left:50%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+.rk .track i{position:absolute;top:0;bottom:0;border-radius:4px}
+.rk .v,.rk .w{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rk .w,.rk .tp{color:var(--mute);font-size:14px}.rk .tp{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.rk.hd{font-size:12px;color:var(--mute)}
+@media(max-width:560px){.rk{grid-template-columns:1.6em 5.6em minmax(0,1fr) 3.6em}.rk .w,.rk .tp{display:none}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>파워 랭킹</h2>
+  <p class="note">레이팅 = 리그 평균 팀과 중립 경기장에서 붙었을 때 예상 점수차. 상대 강약을 반영하고, 시즌 초반 표본을 고려해 지난 시즌 레이팅의 30%를 출발점으로 둔 뒤 평균 쪽으로 당겼습니다(릿지 회귀). 총점 성향은 이 팀 경기의 총득점이 리그 평균보다 얼마나 많은지(+)·적은지(−)입니다.</p>
+  <div class="rank" id="rank"></div>
+</div></section>
+
+<style>
+.adj{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h3{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:21px;margin:0 0 10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row span{font-size:15px}.row small{display:block;color:var(--mute);font-size:13px}
+.row input[type=checkbox]{width:24px;height:24px;accent-color:var(--a);flex:none}
+.imps{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.imps label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-height:44px;cursor:pointer;font-size:15px}.imps label small{color:var(--mute);font-size:12px}.imps input{width:20px;height:20px;accent-color:var(--a)}
+.row input[type=range]{width:140px;accent-color:var(--a)}
+.row output{display:inline-block;min-width:3.5em;text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+.tag{font-size:11px;padding:1px 6px;border-radius:99px;margin-left:6px;vertical-align:2px;white-space:nowrap}
+.tag.k{background:#1f9d5522;color:#1f9d55;border:1px solid #1f9d55}.tag.g{background:#8b93a722;color:var(--mute);border:1px solid var(--mute)}
+.gl{margin-top:20px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;margin:10px 8px 0 0}
+.btn.pri{background:var(--a);border-color:var(--a);color:#fff}
+@media(max-width:700px){.adj{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>보정 요인</h2>
+  <p class="note"><span class="tag k">데이터 보정</span> 실제 경기로 추정한 값 · <span class="tag g">가정치</span> 아직 데이터로 검증하지 않은 출발값</p>
+  <div class="adj" style="margin-top:12px">
+    <div class="card"><h3 id="adjH">홈 팀</h3><div id="adjHome"></div></div>
+    <div class="card"><h3 id="adjA">원정 팀</h3><div id="adjAway"></div></div>
+  </div>
+  <div class="card gl"><h3>모델 설정</h3><div id="adjLeague"></div><button class="btn" id="defaults">보정값으로 되돌리기</button></div>
+</div></section>
+
+<style>
+.how{background:var(--panel);border-block:1px solid var(--line)}
+.vt{border-collapse:collapse;width:100%;font-size:15px;margin:10px 0}
+.vt th,.vt td{padding:8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.vt th:first-child,.vt td:first-child{text-align:left;white-space:normal}
+.vt tr.best td{font-weight:700}
+.cols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px;margin-top:8px}
+.cal{display:grid;gap:8px;margin-top:8px}
+.cb{display:grid;grid-template-columns:5.5em minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:14px}
+.cb .tr{position:relative;height:16px;background:var(--line);border-radius:4px}
+.cb .tr i{position:absolute;left:0;top:0;bottom:0;background:var(--a);border-radius:4px;opacity:.85}
+.cb .tr b{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink)}
+.cb span:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:800px){.cols{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="how band"><div class="wrap">
+  <h2>이 예측, 얼마나 믿어도 되나</h2>
+  <p class="note">2023-24부터 지금까지 4시즌 1,161경기를 모았습니다. 각 경기 직전까지의 결과만으로 그 경기를 예측하는 방식(워크포워드)으로 시험했습니다. 앞 시즌을 출발점으로 쓸 수 있는 2024-25 이후 621경기가 주 검증 대상입니다. 브라이어 점수는 0에 가까울수록 정확하고, 50:50으로 찍으면 0.25입니다.</p>
+  <div class="cols">
+    <div>
+    <div class="scroll"><table class="vt">
+      <tr><th>시즌</th><th>경기</th><th>모델 브라이어</th><th>모델 적중</th><th>홈팀 찍기 적중</th></tr>
+      <tr><td>2023-24 (출발점 없이)</td><td>270</td><td>0.215</td><td>64.8%</td><td>56.7%</td></tr>
+      <tr><td>2024-25</td><td>270</td><td>0.227</td><td>62.6%</td><td>53.0%</td></tr>
+      <tr><td>2025-26</td><td>270</td><td>0.234</td><td>62.6%</td><td>54.8%</td></tr>
+      <tr><td>2026-27 (12월 4일까지)</td><td>81</td><td>0.237</td><td>55.6%</td><td>59.3%</td></tr>
+      <tr class="best"><td>2024-25 이후 합계</td><td>621</td><td>0.231</td><td>61.7%</td><td>54.6%</td></tr>
+    </table></div>
+    <h3 style="font-family:'Black Han Sans',sans-serif;font-weight:400;font-size:20px;margin:18px 0 6px">신뢰 등급별 실제 적중률 (621경기)</h3>
+    <div class="scroll"><table class="vt">
+      <tr><th>등급</th><th>예측 승률</th><th>경기</th><th>평균 예측</th><th>실제 적중</th></tr>
+      <tr><td><span class="tier t0" style="color:var(--mute)">박빙</span></td><td>50~55%</td><td>158</td><td>52.5%</td><td>50.6%</td></tr>
+      <tr><td><span class="tier t1" style="color:#b77d00">우세</span></td><td>55~65%</td><td>272</td><td>60.0%</td><td>61.0%</td></tr>
+      <tr><td><span class="tier t2" style="color:#1f9d55">강한 우세</span></td><td>65% 이상</td><td>191</td><td>71.6%</td><td>71.7%</td></tr>
+    </table></div>
+    <p class="note">모델이 말하는 확률이 실제 결과와 거의 정확히 맞습니다. 70%라고 하면 실제로 10경기 중 7경기 정도 이깁니다. 다만 등급별 적중률에는 ±5~6%p의 통계적 오차가 있습니다.</p>
+    </div>
+    <div><b>예측 확률 vs 실제 홈 승률 (621경기)</b><div class="cal" id="cal"></div><p class="note" style="margin-top:8px">막대: 실제 홈 승률 · 세로선: 그 구간의 평균 예측값. 막대 끝이 선에 가까울수록 확률이 정직합니다.</p></div>
+  </div>
+  <h2 style="margin-top:26px;font-size:24px">시험했지만 채택하지 않은 개선</h2>
+  <p class="note">2023-24 ~ 2025-26으로 값을 맞춘 뒤, 한 번도 보지 않은 2026-27 경기로 최종 확인했습니다. 아래 방법들은 맞춘 시즌에서는 조금 나아 보였지만 2026-27에서는 오히려 나빠졌고, 621경기 전체에서도 차이가 통계적으로 의미 없었습니다. 그래서 현재 모델을 유지했습니다.</p>
+  <ul class="note" style="padding-left:1.2em">
+    <li>최근 경기에 가중치 주기(시간 감쇠), 대승 점수차 상한(±20점), 휴식 2일 효과</li>
+    <li>득실차를 반영한 Elo 레이팅, Elo와 현재 모델 50:50 앙상블 — 2026-27 브라이어 0.242 (현재 0.238)</li>
+    <li>홈 이점·축소 강도·지난 시즌 반영 비율 재조정 — 브라이어 차이 0.001 미만</li>
+  </ul>
+    <h2 style="margin-top:26px;font-size:24px">박스스코어로 확인한 결장 효과</h2>
+  <p class="note">2023-24부터 891경기의 박스스코어(선수별 출전 시간)를 모았습니다. 평소 10분 이상 뛰던 선수가 명단에서 빠지거나 미출전했고 같은 시즌에 다시 뛴 경우를 '일시 결장'으로 봤습니다. 이적·방출은 결장으로 세지 않았습니다.</p>
+  <div class="scroll"><table class="vt">
+    <tr><th>결장 선수</th><th>30분 뛰는 선수 1명당 효과</th><th>판정</th></tr>
+    <tr class="best"><td>외국인·아시아쿼터</td><td>−2.8점 (±1.0)</td><td>통계적으로 확인 → 모델에 반영</td></tr>
+    <tr><td>국내 선수</td><td>−0.1점 (±0.5)</td><td>효과 없음 → 반영 안 함</td></tr>
+  </table></div>
+  <p class="note">외국인 결장을 반영하자 621경기 브라이어가 0.2326에서 0.2314로, 한 번도 보지 않은 2026-27 경기에서도 0.2382에서 0.2374로 좋아졌습니다. 외국인 선수가 빠진 148경기만 보면 0.234에서 0.228로 개선 폭이 큽니다. 국내 선수 결장은 효과가 거의 없었습니다. 국내 주전은 장기 부상이 많아 팀 레이팅에 이미 반영되고, 벤치 선수가 공백을 메우기 때문으로 보입니다.</p>
+  <p class="note"><b>쓰는 법:</b> 경기 전 발표되는 결장 명단을 보고 보정 요인에서 해당 외국인 선수를 체크하세요. 체크하지 않으면 전원 출전으로 계산합니다. 12월 일정표의 예측도 전원 출전을 가정한 값입니다.</p>
+  <h2 style="margin-top:26px;font-size:24px">예상 스코어는 얼마나 맞나</h2>
+  <div class="scroll"><table class="vt">
+    <tr><th>방식</th><th>25-26 팀 득점 오차</th><th>26-27 팀 득점 오차</th><th>25-26 총점 오차</th><th>26-27 총점 오차</th></tr>
+    <tr><td>시즌 평균 득점으로 찍기</td><td>8.5점</td><td>7.8점</td><td>–</td><td>–</td></tr>
+    <tr class="best"><td>현재 모델(득점 성향 + 점수차)</td><td>8.2점</td><td>7.6점</td><td>13.3점</td><td>12.4점</td></tr>
+  </table></div>
+  <p class="note">오차는 평균 절대 오차(MAE)입니다. 팀 득점은 평균 8점 안팎으로 빗나가고, 10경기 중 6경기 정도는 ±8점 안에 들어옵니다. 표시되는 80% 범위(팀 ±13점, 총점 ±20점)는 실제로 79~83%의 경기를 포함했습니다. 농구 점수는 3점슛 몇 개로 크게 흔들리기 때문에, 정확한 점수보다는 <b>범위와 경기 흐름(고득점·저득점)</b>을 보는 용도로 쓰세요.</p>
+  <h2 style="margin-top:26px;font-size:24px">추정한 값</h2>
+  <ul class="note" style="padding-left:1.2em">
+    <li><b>홈 코트 이점 +2.0점</b> — 4시즌 전체 추정치는 +1.4점(±0.4)이고, 이번 시즌은 홈 승률 59%로 더 높습니다. 1.4~2.0점 사이는 검증 성능 차이가 없어 2.0점을 유지했습니다.</li>
+    <li><b>백투백 −2.4점</b> — 4시즌 1,161경기(백투백 135번) 추정치는 −2.7점(±1.2)으로, 전날 경기를 치른 팀이 불리하다는 효과가 통계적으로 확인됐습니다.</li>
+    <li><b>경기 결과 편차 σ 12점</b> — 같은 매치업이 경기마다 흔들리는 폭. 26-27 시즌은 팀 평균 득점이 78점에서 85점으로 올랐지만 점수차 편차는 오히려 조금 줄었습니다(12.6→10.8점). 검증에서 σ 11~13점 사이는 성능 차이가 거의 없었습니다.</li>
+    <li><b>예상 스코어</b> — 총점 = 2 × 이번 시즌 팀 평균 득점(현재 약 85점) + 두 팀의 총점 성향. 홈·원정 점수는 이 총점을 예상 점수차만큼 나눠 가집니다. 결장·백투백 보정은 점수차만 바꾸고 총점은 그대로 둡니다.</li>
+    <li><b>외국인·아시아쿼터 결장 −2.9점</b> (30분 기준) — 2023-24~2025-26 박스스코어로 추정한 값입니다. 평소 35분 뛰는 선수가 빠지면 약 −3.4점입니다. 레이팅도 과거 결장을 걸러낸 '전원 출전 기준' 전력으로 계산합니다.</li>
+  </ul>
+</div></section>
+
+<style>
+details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:16px}
+summary{cursor:pointer;font-weight:700;min-height:32px}
+.dt{border-collapse:collapse;width:100%;margin-top:10px;font-size:14px}
+.dt th,.dt td{padding:6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.dt th:first-child,.dt td:first-child{text-align:left}
+.dt select{min-height:36px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+</style>
+<section class="band"><div class="wrap">
+  <details><summary>직접 입력한 경기 결과</summary><p class="note">KBL 공식 홈페이지 일정·결과 기준 12월 4일 경기까지 들어 있습니다. 그 뒤 결과는 위 일정표에서 입력하며, 이 브라우저에만 저장됩니다.</p><div class="scroll" id="added"></div></details>
+  <details open><summary>예측 기록과 적중률</summary>
+    <p class="note">지금 보는 예측을 저장하고 경기가 끝나면 결과를 고르세요. 브라이어 점수(0에 가까울수록 정확, 50:50이면 0.25)와 예상 스코어 오차를 계산합니다. 일정표에서 점수를 입력한 경기는 자동으로 채점됩니다.</p>
+    <button class="btn pri" id="save">현재 예측 저장</button>
+    <div class="scroll" id="log"></div></details>
+  <p class="note">데이터: KBL 공식 홈페이지 정규시즌 일정·결과와 경기 기록(2023-24~2025-26 전 경기, 2026-27 12월 4일까지). 예측은 참고용이며 경기 결과를 보장하지 않습니다.</p>
+</div></section>
+
+<script>
+{
+const T=["삼성","정관장","SK","DB","소노","LG","KCC","KT","한국가스공사","현대모비스"];
+const FULL=["서울 삼성","안양 정관장","서울 SK","원주 DB","고양 소노","창원 LG","부산 KCC","수원 KT","대구 한국가스공사","울산 현대모비스"];
+const RAW1="25100350812089 25100300826089 25100390683071 25100470856067 25100480760098 25100410694050 25100521047064 25100530795082 25100540729080 25100610838066 25100770749073 25100830751069 25100840822078 25100970740066 25101040745080 25101190686086 25101180703080 25101110752066 25101250697053 25101280804086 25101210800083 25101320676075 25101490828077 25101550621070 25101630846086 25101720759078 25101830834076 25101870688065 25101850750064 25101910799066 25101940586064 25101920813066 25102050768068 25102130817084 25102210606057 25102300769080 25102470774071 25102590755087 25102580616071 25102500803094 25102670871092 25102680832081 25102600854083 25102750816072 25102800832074 25102980733087 25103090737076 25103120798071 25110140745064 25110101006077 25110130869081 25110270608071 25110210784075 25110220755080 25110300799092 25110420766068 25110500891075 25110690744068 25110710662068 25110870816089 25110830665059 25110800808085 25110990501076 25110970634085 25110900672075 25111050836061 25111130647065 25111200835095 25111310843063 25111340938082 25111570675082 25111530872084 25111560889077 25111610705078 25111640720075 25111680679057 25111720857083 25111880936094 25111830824093 25111990682089 25111910627068 25112030840079 25112060744085 25120450648066 25120460721077 25120540722079 25120500967071 25120650909060 25120680671080 25120660803077 25120750667063 25120700594075 25120760832080 25120830829077 25120940781087 25121080800076 25121130652063 25121270891069 25121320775055 25121380813077 25121390610084 25121440755080 25121461031076 25121470682075 25121580739076 25121640857086 25121790631066 25121860888084 25121970813083 25122020740073 25122080661071 25122061084081 25122150743069 25122120749087 25122160947087 25122210900082 25122350748071 25122460980091 25122590644074 25122580837075 25122510633069 25122661015109 25122780662067 25122740923098 25122790757078 25122850561072 25122830810067 25122860789084 25122940702077 25123071110086 25123190685071 25123160823099 26010140708069 26010120651071 26010200625080 26010390778079 26010340647076 26010320781074 26010470765075 26010400763083 26010410766068 26010580674077 26010690816066 26010750830070 26010830827080 26010910789076 26011020947084 26011060758089 26011050874074 26011170749058 26011130731065 26011120890092 26011280805072 26011260964090 26011320933065 26011390750074 26011471076095 26011410798067 26011520895076 26011540903077 26012170621073 26012130996074 26012290782071 26012200928085 26012310654064 26012360655082 26012490863078 26012420958081 26012400717078 26012550761053 26012560722102 26012500774091 26012680747075 26012740999054 26012850863088 26012910760085 26013031088103 26013150769065 26013161030090 26013120794059 26020190731088 26020170893096 26020140808062 26020220776120 26020350817069 26020440956089 26020500795107 26020620789075 26020710916079 26020740927078 26020700803083 26020890848065 26020810695077 26020830652066 26020971040101 26021080725071 26021120814064 26021290870077 26021310747065 26021490764087 26021460888076 26021450803058 26021520801077 26021560837081 26021580710087 26021650624079 26021630909080 26021780867098 26021700792082 26021810893059 26021860745094 26021980862080 26021940860064 26030540751073 26030530846104 26030650839075 26030670812070 26030730814095 26030700796081 26030710668064 26030850702071 26030890957083 26030830938079 26030900791084 26031060909089 26031150704074 26031220893068 26031350970088 26031470692075 26031460861091 26031480849074 26031530695077 26031540980075 26031590856074 26031680801068 26031870663069 26031941116077 26032070848082 26032140909086 26032161000081 26032210867077 26032230788074 26032300769073 26032430841087 26032520774078 26032680675080 26032760797084 26032890582069 26032840813092 26032800711062 26032950672055 26032980806087 26032900787083 26033090813090 26033110845074 26040160812079 26040280784076 26040370605087 26040410959071 26040430800075 26040421068102 26040550656074 26040540651061 26040570739069 26040620750093 26040890785056 26040870764072 26040810672065 26040861013109 26040800738080",RAW2="26100360685103 26100340828073 26100310889085 26100430954086 26100470760081 26100590876097 26100580801086 26100670975072 26100761038098 26100830925096 26100970884079 26100900661058 26101060793085 26101090758081 26101110885065 26101100824081 26101160817087 26101290993089 26101310854081 26101480827069 26101500935086 26101640959082 26101710897069 26101730920095 26101780855075 26101820814087 26101870809096 26101810816074 26101931048078 26102020841076 26102100976086 26102290835088 26102370953102 26102420865085 26102490710091 26102440976096 26102520907079 26102510933095 26102580680076 26102641075109 26102720966087 26102880953090 26102990966089 26103040870095 26103160903074 26103110907092 26103180949067 26110140967103 26110150983104 26110100762090 26110280711077 26110361054102 26110420768082 26110590760081 26110610832079 26110750864085 26110730840076 26110770928081 26110820813065 26110890851091 26110850746084 26110900857078 26111090794086 26111151012072 26111280874088 26111330947083 26111460752070 26111450789079 26111400801087 26111540893083 26111550837081 26111560808077 26111620929076 26111730771082 26111800945088 26111910866082 26111970852075 26120340812073 26120350821079 26120460930094 26120470859069";
+const SCHED="1205 4-1 5-8 3-2|1206 7-6 8-0 3-9|1207 5-2|1208 1-9|1209 0-6|1210 8-3|1211 2-6|1212 5-9 1-4 0-3|1213 2-1 9-7 6-8|1214 5-0|1215 2-7|1216 6-1|1217 9-3|1218 0-4|1219 6-9 2-3 7-5|1220 1-8 4-2 0-7|1221 6-5|1222 0-9|1223 4-8|1224 6-3 7-1|1225 4-9 5-8 2-0|1226 3-1 7-6|1227 2-9 8-0 5-4|1228 3-7|1229 1-5|1230 9-8|1231 7-4 1-0";
+const parse=s=>s.split(" ").map(x=>({d:"20"+x.slice(0,6),h:+x[6],hs:+x.slice(7,10),a:+x[10],as:+x.slice(11,14)}));
+const S1=parse(RAW1),S2base=parse(RAW2);
+const ABS1="44:0:1.2 47:1.2:0 51:0.56:0 53:1.2:0 76:0.77:0 81:1.08:0 94:0:0.82 95:0:0.96 103:0.66:0 110:1.05:0 128:0:0.41 137:0.4:0 145:0.82:1.04 148:1.01:0 149:0:1.04 150:0:0.82 151:0:0.77 152:0:1.01 155:1.04:0 157:0.82:0 158:0:1.01 160:0:0.82 165:0:1.01 167:0.38:0 169:1.01:0 184:0.99:0 186:0.74:0.99 190:0.74:0 192:0:0.99 195:0:0.99 201:0.96:0 204:0:0.75 208:0.75:0.36 214:0.39:0 217:0.39:0 218:0:0.45 222:0.39:0 229:0.45:0.76 233:0:0.45 239:0.44:0 246:0.44:0 250:0:0.7 251:0:0.44 255:0.44:0.7 261:0:0.44",ABS2="20:0:1.02 32:0:1.01 37:0:1.01 41:0:1.01 44:0:1.01 47:1:0 48:0:1.01 51:0:1 55:0.8:0 56:1.01:0 57:0.88:0 58:0:1.01 60:0.8:0 61:0:0.88 63:0.8:0 65:0:0.88 67:0.8:0 70:0.8:0.88 74:0:0.8 76:0.88:0";
+[[S1,ABS1],[S2base,ABS2]].forEach(([G,a])=>{G.forEach(g=>{g.ih=0;g.ia=0});a.split(" ").forEach(x=>{const[i,h,w]=x.split(":");G[+i].ih=+h;G[+i].ia=+w})});
+const IMPRAW={"0":"케렘 칸터~35.1;저스틴 구탕~30.1;크리스 맥컬러~24.2","1":"라숀 토마스~29.0;데이본 리드~25.8;렌즈 아반도~24.4","2":"자밀 워니~34.6;아이재아 힉스~25.4","3":"이선 알바노~34.0;헨리 엘런슨~31.6;레이션 해먼즈~31.1;앨런 윌리엄스~24.8","4":"케빈 켐바오~35.9;자니 오브라이언트~32.6;올루페미 올루조비~23.0","5":"아셈 마레이~31.7;아치 굿윈~25.7;칼 타마요~22.6","6":"숀 롱~31.1;루이스 킹~27.4","7":"패리스 배스~35.0;미구엘 옥존~25.8;트레이 포터~23.4","8":"샘조세프 벨란겔~31.9;케베 알루마~30.1","9":"오마리 스펠맨~38.5;제로드 존스~22.0;제리 아바디아노~13.0"};const IMPORTS=Object.fromEntries(Object.entries(IMPRAW).map(([k,v])=>[k,v.split(";").map(x=>{const[n,m]=x.split("~");return{n,m:+m}})]));
+const UP=[];SCHED.split("|").forEach(b=>{const[md,...gs]=b.split(" ");gs.forEach(g=>{const[h,a]=g.split("-").map(Number);UP.push({d:"2026"+md,h,a})})});
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const pc=x=>(x*100).toFixed(1)+"%";
+const erf=x=>{const t=1/(1+.3275911*Math.abs(x));const y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-.284496736)*t+.254829592)*t*Math.exp(-x*x);return x>=0?y:-y};
+const Phi=z=>.5*(1+erf(z/Math.SQRT2));
+const day=s=>Date.UTC(+s.slice(0,4),+s.slice(4,6)-1,+s.slice(6,8))/864e5;
+const sg=x=>(x>=0?"+":"")+x.toFixed(0);
+const scr=pr=>{let h=Math.round(pr.hs),a=Math.round(pr.as);if(h===a){if(pr.sp>=0)h++;else a++}return[h,a]};
+const TIERS=[{n:"박빙",c:"t0",hit:"50.6%",cnt:158,desc:"누가 이겨도 이상하지 않은 경기"},{n:"우세",c:"t1",hit:"61.0%",cnt:272,desc:"한쪽이 조금 유리한 경기"},{n:"강한 우세",c:"t2",hit:"71.7%",cnt:191,desc:"한쪽이 확실히 유리한 경기"}];
+const tier=p=>{const q=Math.max(p,1-p);return TIERS[q<.55?0:q<.65?1:2]};
+const fmt=s=>`${+s.slice(4,6)}.${s.slice(6,8)}`;
+
+const DEF={hca:2.0,b2b:-2.4,sig:12,lam:10,carry:.3,imp:-2.9,ko:0};
+let P=Object.assign({},DEF);
+let ADDED=ls.get("kbl-added")||[];
+let LOG=ls.get("kbl-log")||[];
+const SIDE={h:{b2b:false,out:[],ko:0,fm:0},a:{b2b:false,out:[],ko:0,fm:0}};
+let H=0,A=1,R=null,PRI=null,S2=[],TOT=null;
+
+function b2bFlags(G){const last={};return G.map(g=>{const t=day(g.d),f=[last[g.h]===t-1,last[g.a]===t-1];last[g.h]=last[g.a]=t;return f})}
+function solve(M,v){const n=v.length,a=M.map((r,i)=>[...r,v[i]]);for(let i=0;i<n;i++){let p=i;for(let r=i+1;r<n;r++)if(Math.abs(a[r][i])>Math.abs(a[p][i]))p=r;[a[i],a[p]]=[a[p],a[i]];for(let r=0;r<n;r++)if(r!==i){const f=a[r][i]/a[i][i];for(let c=i;c<=n;c++)a[r][c]-=f*a[i][c]}}return a.map((r,i)=>r[n]/r[i])}
+function ridge(G,lam,p0){const n=10,M=Array.from({length:n},()=>Array(n).fill(0)),v=Array(n).fill(0),fl=b2bFlags(G);
+ G.forEach((g,k)=>{const y=g.hs-g.as-P.hca-P.b2b*(fl[k][0]-fl[k][1])-P.imp*((g.ih||0)-(g.ia||0));M[g.h][g.h]++;M[g.a][g.a]++;M[g.h][g.a]--;M[g.a][g.h]--;v[g.h]+=y;v[g.a]-=y});
+ for(let i=0;i<n;i++){M[i][i]+=lam+1e-6;v[i]+=lam*p0[i]}
+ const r=solve(M,v),m=r.reduce((s,x)=>s+x,0)/n;return r.map(x=>x-m)}
+function totFit(G,lam,p0,mu0,k){const n=G.length,mu=n?(G.reduce((s,g)=>s+g.hs+g.as,0)/2+k*mu0)/(n+k):mu0;
+ const M=Array.from({length:10},()=>Array(10).fill(0)),v=Array(10).fill(0);
+ G.forEach(g=>{const y=g.hs+g.as-2*mu;for(const i of[g.h,g.a]){for(const j of[g.h,g.a])M[i][j]++;v[i]+=y}});
+ for(let i=0;i<10;i++){M[i][i]+=lam;v[i]+=lam*p0[i]}return{mu,t:solve(M,v)}}
+function rec(G){const w=Array(10).fill(0),l=Array(10).fill(0),pf=Array(10).fill(0),pa=Array(10).fill(0);G.forEach(g=>{const hw=g.hs>g.as;w[hw?g.h:g.a]++;l[hw?g.a:g.h]++;pf[g.h]+=g.hs;pa[g.h]+=g.as;pf[g.a]+=g.as;pa[g.a]+=g.hs});return{w,l,pf,pa}}
+function rebuild(){S2=[...S2base,...ADDED].sort((x,y)=>x.d<y.d?-1:1);
+ const z=Array(10).fill(0);PRI=ridge(S1,1e-3,z);R=ridge(S2,P.lam,PRI.map(x=>x*P.carry));
+ const mu1=S1.reduce((s,g)=>s+g.hs+g.as,0)/S1.length/2,tp=totFit(S1,1e-3,z,mu1,0).t;TOT=totFit(S2,10,tp.map(x=>x*.3),mu1,5);$("nPlayed").textContent=S2.length}
+function upcoming(){const done=new Set(S2.map(g=>g.d+g.h+"-"+g.a));const all=[...S2.map(g=>({d:g.d,h:g.h,a:g.a})),...UP.filter(u=>!done.has(u.d+u.h+"-"+u.a))].sort((x,y)=>x.d<y.d?-1:1);
+ const fl=b2bFlags(all);return all.map((g,i)=>({...g,bh:fl[i][0],ba:fl[i][1]})).filter(g=>!done.has(g.d+g.h+"-"+g.a))}
+function predict(h,a,sh,sa){const parts=[["전력차",R[h]-R[a]],["홈 코트",P.hca]];
+ const side=(s,sg,t)=>{if(s.b2b)parts.push([(sg>0?"홈":"원정")+" B2B",sg*P.b2b]);(s.out||[]).forEach(n=>{const p=(IMPORTS[t]||[]).find(x=>x.n===n);if(p)parts.push([n+" 결장",sg*P.imp*p.m/30])});if(s.ko)parts.push([(sg>0?"홈":"원정")+` 국내 주전 ${s.ko}명 결장`,sg*s.ko*P.ko]);if(s.fm)parts.push([(sg>0?"홈":"원정")+" 최근 흐름",sg*s.fm])};
+ side(sh,1,h);side(sa,-1,a);const sp=parts.reduce((s,p)=>s+p[1],0),tot=2*TOT.mu+TOT.t[h]+TOT.t[a];return{sp,p:Phi(sp/P.sig),parts,tot,hs:(tot+sp)/2,as:(tot-sp)/2}}
+
+let last=null;
+function board(){const r=rec(S2),pr=predict(H,A,SIDE.h,SIDE.a);
+ $("hn").textContent=FULL[H];$("an").textContent=FULL[A];$("adjH").textContent=FULL[H]+" (홈)";$("adjA").textContent=FULL[A]+" (원정)";
+ $("hrec").textContent=`${r.w[H]}승 ${r.l[H]}패 · 레이팅 ${R[H]>=0?"+":""}${R[H].toFixed(1)}`;$("arec").textContent=`${r.w[A]}승 ${r.l[A]}패 · 레이팅 ${R[A]>=0?"+":""}${R[A].toFixed(1)}`;
+ $("ph").textContent=pc(pr.p);$("pa").textContent=pc(1-pr.p);$("bh").style.width=pr.p*100+"%";$("ba").style.width=(1-pr.p)*100+"%";
+ const fav=pr.sp>=0?T[H]:T[A],tr=tier(pr.p);
+ $("trust").innerHTML=`<span>신뢰 등급</span><span class="tier ${tr.c}">${tr.n}</span><span>${tr.desc}. 과거 ${tr.cnt}경기에서 이 등급의 예측 우세 팀이 실제로 <b style="color:#fff">${tr.hit}</b> 이겼습니다.</span>`;
+ const H80=13,T80=20,[xh,xa]=scr(pr);
+ $("sch").innerHTML=`${xh}<small>${Math.round(pr.hs-H80)}~${Math.round(pr.hs+H80)}</small>`;$("sca").innerHTML=`<small>${Math.round(pr.as-H80)}~${Math.round(pr.as+H80)}</small>${xa}`;
+ $("sub").innerHTML=`<span>예상 점수차 <b>${esc(fav)} ${Math.abs(pr.sp).toFixed(1)}점 우세</b></span><span>예상 총점 <b>${Math.round(pr.tot)}점</b> (80% 범위 ${Math.round(pr.tot-T80)}~${Math.round(pr.tot+T80)})</span><span>홈 기준 점수차 80% 범위 <b>${sg(pr.sp-1.28*P.sig)} ~ ${sg(pr.sp+1.28*P.sig)}점</b></span>`;
+ $("why").innerHTML=pr.parts.map(p=>`<span>${esc(p[0])} ${p[1]>=0?"+":""}${p[1].toFixed(1)}</span>`).join("");
+ last={d:null,h:H,a:A,p:pr.p,hs:xh,as:xa}}
+
+function sched(){const U=upcoming().slice(0,40);
+ $("sched").innerHTML=U.length?U.map((g,i)=>{const pr=predict(g.h,g.a,{b2b:g.bh},{b2b:g.ba});return`<div class="g"><span class="d">${fmt(g.d)}</span>
+ <button class="m" data-g="${i}" aria-label="${esc(T[g.h])} 대 ${esc(T[g.a])} 전광판에 불러오기"><span class="nm"><span>${esc(T[g.h])}${g.bh?' <small>B2B</small>':""}</span><span>${g.ba?'<small>B2B</small> ':""}${esc(T[g.a])}</span></span><span class="mini"><i style="width:${pr.p*100}%;background:var(--a)"></i><i style="width:${(1-pr.p)*100}%;background:var(--b)"></i></span></button>
+ <span class="pp"><b>${scr(pr).join(" : ")}<span class="tier ${tier(pr.p).c}">${tier(pr.p).n}</span></b>${pc(pr.p)} : ${pc(1-pr.p)}</span>
+ <span class="res"><input inputmode="numeric" aria-label="${esc(T[g.h])} 점수" id="rh${i}"><input inputmode="numeric" aria-label="${esc(T[g.a])} 점수" id="ra${i}"><button data-r="${i}">입력</button></span></div>`}).join(""):'<p class="note">남은 일정이 없습니다.</p>';
+ sched.U=U}
+
+function rank(){const r=rec(S2),o=R.map((v,i)=>i).sort((x,y)=>R[y]-R[x]),mx=Math.max(4,...R.map(Math.abs));
+ $("rank").innerHTML=o.map((i,k)=>{const v=R[i],w=Math.abs(v)/mx*50;return`<div class="rk"><span class="n">${k+1}</span><span>${esc(T[i])}</span><span class="track"><i style="${v>=0?`left:50%;width:${w}%;background:var(--a)`:`left:${50-w}%;width:${w}%;background:var(--b)`}"></i></span><span class="v">${v>=0?"+":""}${v.toFixed(1)}</span><span class="w">${r.w[i]}-${r.l[i]}</span><span class="tp">총점 ${TOT.t[i]>=0?"+":""}${TOT.t[i].toFixed(1)}</span></div>`}).join("")}
+
+const CTL={side:[["b2b","백투백(연전)","전날에도 경기",DEF.b2b,"cb","k"],["imp"],["ko","국내 주전 결장","인원 · 데이터상 효과 거의 없음",0,"rg","g",0,3,1],["fm","최근 흐름 수동 보정","점",0,"rg","g",-3,3,.5]],
+ league:[["hca","홈 코트 이점","점",0,"rg","k",0,5,.1],["b2b","백투백 효과","점",0,"rg","k",-6,0,.1],["sig","경기 결과 편차 σ","점",0,"rg","k",8,16,.5],["lam","레이팅 축소 강도 λ","클수록 평균 쪽으로",0,"rg","k",0,40,1],["carry","지난 시즌 반영 비율","0~1",0,"rg","k",0,1,.05],["imp","외국인·아시아쿼터 결장 효과","30분 뛰는 선수 기준, 점",0,"rg","k",-6,0,.1],["ko","국내 주전 1명 결장 효과","점",0,"rg","g",-5,0,.5]]};
+function ctl(list,who){return list.map(a=>{if(a[0]=="imp"&&who!="l"){const t=who=="h"?H:A,ps=IMPORTS[t]||[];return`<div class="row" style="display:block"><span>외국인·아시아쿼터 결장<span class="tag k">데이터 보정</span><small>결장 선수를 체크하세요. 평소 출전 시간에 비례해 반영합니다.</small></span><div class="imps">${ps.map(p=>{const id="c"+who+"imp"+p.n.replace(/\s/g,"");return`<label for="${id}"><input type="checkbox" id="${id}" data-imp="${esc(p.n)}" data-w="${who}" ${SIDE[who].out.includes(p.n)?"checked":""}> ${esc(p.n)} <small>${p.m.toFixed(0)}분 · ${(P.imp*p.m/30).toFixed(1)}점</small></label>`}).join("")}</div></div>`}
+ const id="c"+who+a[0],v=who=="l"?P[a[0]]:SIDE[who][a[0]],tag=`<span class="tag ${a[5]}">${a[5]=="k"?"데이터 보정":"가정치"}</span>`;
+ if(a[4]=="cb")return`<label class="row" for="${id}"><span>${a[1]}${tag}<small>${a[2]} · ${P.b2b.toFixed(1)}점</small></span><input type="checkbox" id="${id}" data-w="${who}" data-k="${a[0]}" ${v?"checked":""}></label>`;
+ return`<div class="row"><label for="${id}"><span>${a[1]}${tag}<small>${a[2]}</small></span></label><span><input type="range" id="${id}" data-w="${who}" data-k="${a[0]}" min="${a[6]}" max="${a[7]}" step="${a[8]}" value="${v}"><output id="${id}o">${v}</output></span></div>`}).join("")}
+function ctls(){$("adjHome").innerHTML=ctl(CTL.side,"h");$("adjAway").innerHTML=ctl(CTL.side,"a");$("adjLeague").innerHTML=ctl(CTL.league,"l")}
+
+const CAL=[["30~40%",.359,.361,61],["40~50%",.459,.411,124],["50~60%",.551,.482,166],["60~70%",.647,.737,171],["70~80%",.744,.635,74]];
+$("cal").innerHTML=CAL.map(c=>`<div class="cb"><span>${c[0]}</span><span class="tr"><i style="width:${c[2]*100}%"></i><b style="left:${c[1]*100}%"></b></span><span>${Math.round(c[2]*100)}% · ${c[3]}경기</span></div>`).join("");
+
+function added(){$("added").innerHTML=ADDED.length?`<table class="dt"><tr><th>날짜</th><th>홈</th><th>점수</th><th>원정</th><th></th></tr>${ADDED.map((g,i)=>`<tr><td>${fmt(g.d)}</td><td>${esc(T[g.h])}</td><td>${g.hs} : ${g.as}</td><td>${esc(T[g.a])}</td><td><button class="btn" style="margin:0" data-x="${i}">삭제</button></td></tr>`).join("")}</table>`:'<p class="note">아직 직접 입력한 결과가 없습니다.</p>'}
+
+function log(){const game=e=>e.d?S2.find(g=>g.d===e.d&&g.h===e.h&&g.a===e.a):null;const res=e=>{if(e.res)return e.res;const g=game(e);return g?(g.hs>g.as?"h":"a"):null};
+ if(!LOG.length){$("log").innerHTML='<p class="note">아직 저장한 예측이 없습니다.</p>';return}
+ let n=0,hit=0,br=0,sn=0,se=0;const rows=LOG.map((e,i)=>{const r=res(e),gm=game(e);if(gm&&e.hs!=null){sn+=2;se+=Math.abs(gm.hs-e.hs)+Math.abs(gm.as-e.as)}if(r){n++;const o=r=="h"?1:0;br+=(e.p-o)**2;if((e.p>.5)==(o==1))hit++}
+ const auto=!e.res&&r;const opt=[["","결과 선택"],["h","홈 승"],["a","원정 승"]].map(([v,t])=>`<option value="${v}" ${r==v?"selected":""}>${t}</option>`).join("");
+ return`<tr><td>${e.d?fmt(e.d)+" ":""}${esc(T[e.h])} vs ${esc(T[e.a])}</td><td>${e.hs!=null?`${e.hs} : ${e.as} · `:""}${pc(e.p)} / ${pc(1-e.p)}${gm?`<br><small>실제 ${gm.hs} : ${gm.as}</small>`:""}</td><td>${auto?(r=="h"?"홈 승 (자동)":"원정 승 (자동)"):`<select data-li="${i}" aria-label="결과">${opt}</select>`}</td><td><button class="btn" style="margin:0" data-del="${i}">삭제</button></td></tr>`}).join("");
+ $("log").innerHTML=`<p><b>채점 ${n}경기 · 적중 ${hit} (${n?pc(hit/n):"–"}) · 브라이어 ${n?(br/n).toFixed(3):"–"} · 팀 득점 평균 오차 ${sn?(se/sn).toFixed(1)+"점":"–"}</b></p><table class="dt"><tr><th>경기 (홈 vs 원정)</th><th>예측 스코어 · 승률 (홈 / 원정)</th><th>결과</th><th></th></tr>${rows}</table>`}
+
+function sel(){const o=T.map((t,i)=>`<option value="${i}">${esc(FULL[i])}</option>`).join("");$("home").innerHTML=o;$("away").innerHTML=o;$("home").value=H;$("away").value=A}
+function all(){rebuild();board();sched();rank();log();added()}
+
+$("home").onchange=e=>{H=+e.target.value;SIDE.h.out=[];ctls();board()};$("away").onchange=e=>{A=+e.target.value;SIDE.a.out=[];ctls();board()};
+$("swap").onclick=()=>{[H,A]=[A,H];[SIDE.h,SIDE.a]=[SIDE.a,SIDE.h];sel();ctls();board()};
+document.addEventListener("input",e=>{const t=e.target;if(!t.dataset.k)return;const v=t.type=="checkbox"?t.checked:+t.value,w=t.dataset.w;
+ if(w=="l"){P[t.dataset.k]=v;$(t.id+"o").textContent=v;if(["lam","carry","hca","b2b","imp"].includes(t.dataset.k))rebuild();if(t.dataset.k=="imp"){$("adjHome").innerHTML=ctl(CTL.side,"h");$("adjAway").innerHTML=ctl(CTL.side,"a")}board();sched();rank()}
+ else{SIDE[w][t.dataset.k]=v;const o=$(t.id+"o");if(o)o.textContent=v;board()}});
+document.addEventListener("change",e=>{const t=e.target;if(t.dataset.imp!=null){const o=SIDE[t.dataset.w].out,n=t.dataset.imp;if(t.checked){if(!o.includes(n))o.push(n)}else o.splice(o.indexOf(n),1);board()}
+ if(t.dataset.k&&t.type=="checkbox"){SIDE[t.dataset.w][t.dataset.k]=t.checked;board()}
+ if(t.dataset.li){LOG[+t.dataset.li].res=t.value||null;ls.set("kbl-log",LOG);log()}});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const ds=b.dataset;
+ if(ds.g!=null){const g=sched.U[+ds.g];H=g.h;A=g.a;SIDE.h={b2b:g.bh,out:[],ko:0,fm:0};SIDE.a={b2b:g.ba,out:[],ko:0,fm:0};sel();ctls();board();last.d=g.d;scrollTo({top:0,behavior:"smooth"})}
+ else if(ds.r!=null){const i=+ds.r,g=sched.U[i],hs=parseInt($("rh"+i).value),as=parseInt($("ra"+i).value);if(!(hs>=0&&as>=0)||hs===as){$("rh"+i).focus();return}
+  ADDED.push({d:g.d,h:g.h,a:g.a,hs,as});ls.set("kbl-added",ADDED);all()}
+ else if(ds.x!=null){ADDED.splice(+ds.x,1);ls.set("kbl-added",ADDED);all()}
+ else if(ds.del!=null){LOG.splice(+ds.del,1);ls.set("kbl-log",LOG);log()}});
+$("defaults").onclick=()=>{P=Object.assign({},DEF);ctls();rebuild();board();sched();rank()};
+$("save").onclick=()=>{if(last){LOG.unshift({...last,res:null});ls.set("kbl-log",LOG);log()}};
+sel();ctls();all();
+}
+</script>
+</body>
+</html>
