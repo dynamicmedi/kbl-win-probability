@@ -1,6 +1,6 @@
 // KBL 승률 예측 - 오프라인 실행용 서비스 워커
 // 앱을 고친 뒤에는 아래 버전 숫자를 올려서 같이 업로드하세요 (v1 → v2)
-const CACHE = "kbl-win-v1";
+const CACHE = "kbl-win-v2";
 const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", e => {

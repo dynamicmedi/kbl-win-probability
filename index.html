@@ -87,6 +87,34 @@ button,select,input{font:inherit;font-size:16px;color:inherit}
 </div></section>
 
 <style>
+.adj{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h3{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:21px;margin:0 0 10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row span{font-size:15px}.row small{display:block;color:var(--mute);font-size:13px}
+.row input[type=checkbox]{width:24px;height:24px;accent-color:var(--a);flex:none}
+.imps{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.imps label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-height:44px;cursor:pointer;font-size:15px}.imps label small{color:var(--mute);font-size:12px}.imps input{width:20px;height:20px;accent-color:var(--a)}
+.row input[type=range]{width:140px;accent-color:var(--a)}
+.row output{display:inline-block;min-width:3.5em;text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
+.tag{font-size:11px;padding:1px 6px;border-radius:99px;margin-left:6px;vertical-align:2px;white-space:nowrap}
+.tag.k{background:#1f9d5522;color:#1f9d55;border:1px solid #1f9d55}.tag.g{background:#8b93a722;color:var(--mute);border:1px solid var(--mute)}
+.gl{margin-top:20px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;margin:10px 8px 0 0}
+.btn.pri{background:var(--a);border-color:var(--a);color:#fff}
+@media(max-width:700px){.adj{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div class="wrap">
+  <h2>보정 요인</h2>
+  <p class="note"><span class="tag k">데이터 보정</span> 실제 경기로 추정한 값 · <span class="tag g">가정치</span> 아직 데이터로 검증하지 않은 출발값</p>
+  <div class="adj" style="margin-top:12px">
+    <div class="card"><h3 id="adjH">홈 팀</h3><div id="adjHome"></div></div>
+    <div class="card"><h3 id="adjA">원정 팀</h3><div id="adjAway"></div></div>
+  </div>
+  <div class="card gl"><h3>모델 설정</h3><div id="adjLeague"></div><button class="btn" id="defaults">보정값으로 되돌리기</button></div>
+</div></section>
+
+<style>
 .sched{display:grid;gap:0;margin-top:10px;border-top:1px solid var(--line)}
 .sched>.g{display:grid;grid-template-columns:4.2em minmax(0,1fr) 9.5em auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .g .d{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px}
@@ -102,7 +130,7 @@ button,select,input{font:inherit;font-size:16px;color:inherit}
 .g .res button{min-height:40px;border-radius:8px;border:1px solid var(--line);background:var(--bg);padding:0 10px;cursor:pointer;font-size:14px}
 @media(max-width:640px){.sched>.g{grid-template-columns:3.6em minmax(0,1fr)}.g .pp{grid-column:2;text-align:left;margin-top:-4px}.g .res{grid-column:2}}
 </style>
-<section class="band"><div class="wrap">
+<section class="band" style="padding-top:0"><div class="wrap">
   <h2>12월 남은 일정 예측</h2>
   <p class="note">예상 스코어와 홈:원정 승률입니다. 경기를 누르면 위 전광판에 불러옵니다. 전날에도 경기가 있는 팀은 <b style="color:var(--a)">B2B</b> 표시와 함께 자동으로 보정됩니다. 경기가 끝나면 점수를 입력하세요. 레이팅이 바로 갱신됩니다.</p>
   <div class="sched" id="sched"></div>
@@ -123,34 +151,6 @@ button,select,input{font:inherit;font-size:16px;color:inherit}
   <h2>파워 랭킹</h2>
   <p class="note">레이팅 = 리그 평균 팀과 중립 경기장에서 붙었을 때 예상 점수차. 상대 강약을 반영하고, 시즌 초반 표본을 고려해 지난 시즌 레이팅의 30%를 출발점으로 둔 뒤 평균 쪽으로 당겼습니다(릿지 회귀). 총점 성향은 이 팀 경기의 총득점이 리그 평균보다 얼마나 많은지(+)·적은지(−)입니다.</p>
   <div class="rank" id="rank"></div>
-</div></section>
-
-<style>
-.adj{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
-.card h3{font-family:"Black Han Sans",sans-serif;font-weight:400;font-size:21px;margin:0 0 10px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
-.row:first-of-type{border-top:0}
-.row span{font-size:15px}.row small{display:block;color:var(--mute);font-size:13px}
-.row input[type=checkbox]{width:24px;height:24px;accent-color:var(--a);flex:none}
-.imps{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.imps label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-height:44px;cursor:pointer;font-size:15px}.imps label small{color:var(--mute);font-size:12px}.imps input{width:20px;height:20px;accent-color:var(--a)}
-.row input[type=range]{width:140px;accent-color:var(--a)}
-.row output{display:inline-block;min-width:3.5em;text-align:right;font-variant-numeric:tabular-nums;font-size:14px}
-.tag{font-size:11px;padding:1px 6px;border-radius:99px;margin-left:6px;vertical-align:2px;white-space:nowrap}
-.tag.k{background:#1f9d5522;color:#1f9d55;border:1px solid #1f9d55}.tag.g{background:#8b93a722;color:var(--mute);border:1px solid var(--mute)}
-.gl{margin-top:20px}
-.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);cursor:pointer;margin:10px 8px 0 0}
-.btn.pri{background:var(--a);border-color:var(--a);color:#fff}
-@media(max-width:700px){.adj{grid-template-columns:minmax(0,1fr)}}
-</style>
-<section class="band" style="padding-top:0"><div class="wrap">
-  <h2>보정 요인</h2>
-  <p class="note"><span class="tag k">데이터 보정</span> 실제 경기로 추정한 값 · <span class="tag g">가정치</span> 아직 데이터로 검증하지 않은 출발값</p>
-  <div class="adj" style="margin-top:12px">
-    <div class="card"><h3 id="adjH">홈 팀</h3><div id="adjHome"></div></div>
-    <div class="card"><h3 id="adjA">원정 팀</h3><div id="adjAway"></div></div>
-  </div>
-  <div class="card gl"><h3>모델 설정</h3><div id="adjLeague"></div><button class="btn" id="defaults">보정값으로 되돌리기</button></div>
 </div></section>
 
 <style>
